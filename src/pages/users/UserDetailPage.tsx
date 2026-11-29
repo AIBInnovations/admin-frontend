@@ -325,7 +325,7 @@ export function UserDetailPage() {
           hrefOf={(p) => `/commerce/purchases/ebook/${p._id}`} keyOf={(p) => p._id} labelOf={bookTitle}
           head={['Book', 'Amount', 'Status', 'Purchased', 'Active', '']}
           cells={(p) => [
-            <ItemName key="n" title={bookTitle(p)} code={codeOf(p.book_id)} granted={p.is_admin_granted} reason={p.admin_grant_reason} test={isTest(p)} />,
+            <ItemName key="n" title={bookTitle(p)} code={codeOf(p.book_id)} granted={p.is_admin_granted} reason={p.admin_grant_reason} test={isTest(p)} note={p.zoho_payment_session_id?.startsWith('FREE_') ? 'Free e-book, added by the student' : null} />,
             <Amount key="a" value={paid(p)} />,
             <StatusPill key="s" tone={payment(p.payment_status).tone}>{payment(p.payment_status).label}</StatusPill>,
             <Muted key="p">{dayIST(p.purchased_at || p.createdAt)}</Muted>,
@@ -494,12 +494,13 @@ function Info({ icon: Icon, label, value, mono, copy }: { icon?: ComponentType<{
 const Muted = ({ children }: { children: ReactNode }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{children}</span>
 const Amount = ({ value }: { value: number }) => <span className="whitespace-nowrap text-sm tabular-nums">{value > 0 ? formatINR(value) : <span className="text-muted-foreground">Free</span>}</span>
 
-function ItemName({ title, code, granted, reason, test }: { title: string; code?: string | null; granted?: boolean; reason?: string | null; test?: boolean }) {
+function ItemName({ title, code, granted, reason, test, note }: { title: string; code?: string | null; granted?: boolean; reason?: string | null; test?: boolean; note?: string | null }) {
   return (
     <div className="max-w-[360px]">
       <p className="break-words text-sm font-medium">{title}{test && <StatusPill tone="warning" className="ml-1.5 align-middle">Test</StatusPill>}</p>
       <ProductCodeText code={code} />
       {granted && <p className="truncate text-xs text-muted-foreground" title={reason || undefined}>Admin Granted{reason ? `: ${reason}` : ''}</p>}
+      {note && <p className="truncate text-xs text-muted-foreground">{note}</p>}
     </div>
   )
 }

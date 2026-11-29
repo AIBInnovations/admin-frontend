@@ -70,6 +70,7 @@ export function useBooksColumns({
           ) : (
             <span className="text-sm font-medium">{formatINR(book.price)}</span>
           )}
+          {book.ebook && book.ebook_free && <div className="mt-1"><StatusPill tone="success">Free e-book</StatusPill></div>}
         </div>
       ),
     },

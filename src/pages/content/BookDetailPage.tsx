@@ -71,6 +71,7 @@ export function BookDetailPage() {
         status={<>
           <StatusPill tone={published ? 'success' : 'warning'}>{published ? 'Published' : 'Draft'}</StatusPill>
           <StatusPill tone={format.tone}>{format.label}</StatusPill>
+          {book.ebook && book.ebook_free && <StatusPill tone="success">Free e-book</StatusPill>}
           <ProductCode code={book.product_code} />
         </>}
         actions={canEdit && <>
@@ -113,6 +114,7 @@ export function BookDetailPage() {
               <FactGrid className="min-w-0 flex-1" facts={[
                 { label: 'Price', value: book.is_on_sale && book.sale_price ? <>{formatINR(price)} <span className="font-normal text-muted-foreground line-through">{formatINR(book.price)}</span></> : formatINR(book.price) },
                 { label: 'Original price', value: book.original_price ? formatINR(book.original_price) : null },
+                { label: 'E-book', value: book.ebook && book.ebook_free ? 'Free: students get it with no payment' : null },
                 { label: 'Available', value: book.is_available ? 'Listed' : 'Hidden from students' },
                 { label: 'Subject', value: subject ? <Link className="text-primary underline-offset-2 hover:underline" to={`/content/subjects/${subject._id}`}>{subject.name}</Link> : book.subject_id ? 'Deleted subject' : null },
                 { label: 'Category', value: book.category },

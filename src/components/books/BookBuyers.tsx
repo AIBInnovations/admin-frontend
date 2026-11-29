@@ -88,7 +88,7 @@ export function BookBuyers({ bookId }: { bookId: string }) {
       id: 'note', header: type === 'granted' ? 'Reason' : 'Order or coupon',
       cell: (r) => (
         <div className="flex min-w-[120px] flex-wrap items-center gap-1.5 text-sm">
-          {r.kind === 'granted' ? <span className="text-muted-foreground">{r.grant_reason || 'No reason given'}</span> : null}
+          {r.kind === 'granted' ? <span className="text-muted-foreground">{r.free_copy ? 'Free e-book, added by the student' : r.grant_reason || 'No reason given'}</span> : null}
           {r.order_number && <span className="font-mono text-[13px]">{r.order_number}</span>}
           {r.order_status && <span className="text-muted-foreground">{r.order_status}</span>}
           {r.coupon_code && <StatusPill>{r.coupon_code}</StatusPill>}

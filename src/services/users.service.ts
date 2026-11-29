@@ -212,6 +212,8 @@ export interface EbookPurchase {
   is_active: boolean
   is_admin_granted?: boolean
   admin_grant_reason?: string | null
+  /** FREE_... for a free e-book the student added themselves (29 Nov 2026) */
+  zoho_payment_session_id?: string | null
   is_revoked?: boolean
   revoked_reason?: string | null
   revoked_at?: string | null

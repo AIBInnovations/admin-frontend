@@ -155,6 +155,8 @@ export interface PurchaseDetail {
   sale: boolean
   bundled: boolean
   is_admin_granted: boolean
+  /** A free e-book the student added themselves (29 Nov 2026) */
+  free_copy?: boolean
   grant: { reason: string | null; notes: string | null; by: string | null } | null
   money: {
     currency: string

@@ -120,7 +120,7 @@ export function MoneySection({ p }: { p: PurchaseDetail }) {
   return (
     <Section title="Money">
       {free ? (
-        <p className="text-sm text-muted-foreground">{p.bundled ? 'Nothing was charged for this row. It came with a combo.' : p.is_admin_granted ? 'Nothing was charged. An admin gave this access.' : 'Nothing was charged.'}</p>
+        <p className="text-sm text-muted-foreground">{p.bundled ? 'Nothing was charged for this row. It came with a combo.' : p.is_admin_granted ? 'Nothing was charged. An admin gave this access.' : p.free_copy ? 'Nothing was charged. The e-book is free and the student added it to their library.' : 'Nothing was charged.'}</p>
       ) : (
         <dl className="max-w-lg space-y-2 text-sm">
           {rows.map((r, i) => (

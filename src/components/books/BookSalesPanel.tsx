@@ -81,7 +81,7 @@ export function BookSalesPanel({ bookId }: { bookId: string }) {
 
       <Section title="What is counted">
         <dl className="grid gap-4 text-sm sm:grid-cols-3">
-          <div><dt className="text-[13px] text-muted-foreground">Given free by an admin</dt><dd className="font-medium">{plural(sales.granted_copies, 'copy', 'copies')}</dd></div>
+          <div><dt className="text-[13px] text-muted-foreground">Given free, by an admin or as a free e-book</dt><dd className="font-medium">{plural(sales.granted_copies, 'copy', 'copies')}</dd></div>
           <div><dt className="text-[13px] text-muted-foreground">Students who can open the e-book now</dt><dd className="font-medium">{formatCount(sales.active_readers)}</dd></div>
           <div><dt className="text-[13px] text-muted-foreground">Times the free sample was opened</dt><dd className="font-medium">{formatCount(sales.sample_opens)}</dd></div>
         </dl>

@@ -44,6 +44,7 @@ const bookSchema = z.object({
   is_on_sale: z.boolean(),
   sale_price: optionalNumber('Enter a number', (n) => n.min(0, 'The price cannot be negative')),
   ebook: z.boolean(),
+  ebook_free: z.boolean(),
   category: z.string().max(100, 'Keep the category under 100 characters'),
   subject_id: z.string(),
   stock_quantity: optionalNumber('Enter a number', (n) => n.int('Enter a whole number').min(0, 'Stock cannot be negative')),
@@ -63,12 +64,12 @@ const subjectRef = (book: Book | null) => {
 }
 
 const EMPTY: Values = {
-  title: '', author: '', description: '', isbn: '', price: 0, original_price: null, is_on_sale: false, sale_price: null, ebook: false, category: '',
+  title: '', author: '', description: '', isbn: '', price: 0, original_price: null, is_on_sale: false, sale_price: null, ebook: false, ebook_free: false, category: '',
   subject_id: '', stock_quantity: 0, is_available: true, publish_status: 'draft', publisher: '', publication_year: null, pages: null, weight_grams: 500,
 }
 const valuesOf = (book: Book): Values => ({
   title: book.title, author: book.author, description: book.description || '', isbn: book.isbn || '', price: book.price, original_price: book.original_price ?? null,
-  is_on_sale: book.is_on_sale ?? false, sale_price: book.sale_price ?? null, ebook: book.ebook ?? false, category: book.category || '', subject_id: subjectRef(book).id,
+  is_on_sale: book.is_on_sale ?? false, sale_price: book.sale_price ?? null, ebook: book.ebook ?? false, ebook_free: book.ebook_free ?? false, category: book.category || '', subject_id: subjectRef(book).id,
   stock_quantity: book.stock_quantity ?? 0, is_available: book.is_available ?? true, publish_status: book.publish_status || 'draft', publisher: book.publisher || '',
   publication_year: book.publication_year ?? null, pages: book.pages ?? null, weight_grams: book.weight_grams ?? null,
 })
@@ -179,7 +180,7 @@ export function BookForm({ mode, book, onReload }: BookFormProps) {
 
     const full: BookFormData = {
       title: d.title, author: d.author, description: d.description.trim(), isbn: d.isbn.trim() || null, price: d.price, original_price: d.original_price, is_on_sale: d.is_on_sale,
-      sale_price: d.is_on_sale ? d.sale_price : null, ...thumbnail, ebook: d.ebook, category: d.category.trim() || null, subject_id: d.subject_id || null,
+      sale_price: d.is_on_sale ? d.sale_price : null, ...thumbnail, ebook: d.ebook, ebook_free: d.ebook && d.ebook_free, category: d.category.trim() || null, subject_id: d.subject_id || null,
       stock_quantity: d.stock_quantity ?? 0, is_available: d.is_available, publish_status: d.publish_status, publisher: d.publisher.trim() || null,
       publication_year: d.publication_year, pages: d.pages, weight_grams: d.weight_grams,
     }
@@ -330,7 +331,7 @@ export function BookForm({ mode, book, onReload }: BookFormProps) {
 
         <Section title="Price and stock">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Price (INR)" htmlFor="price" required error={errors.price?.message}>
+            <Field label="Price (INR)" htmlFor="price" required error={errors.price?.message} hint={v.ebook && v.ebook_free ? 'For printed copies. The e-book is free.' : undefined}>
               <Input id="price" type="number" inputMode="decimal" step="any" min={0} disabled={busy} {...bad('price')} {...register('price', { valueAsNumber: true })} />
             </Field>
             <Field label="Original Price" htmlFor="original_price" error={errors.original_price?.message} hint="Shown struck through. Leave empty for none.">
@@ -353,7 +354,15 @@ export function BookForm({ mode, book, onReload }: BookFormProps) {
 
         <Section id="ebook" title="E-Book">
           <Toggle id="ebook-switch" label="E-Book Available" hint={v.ebook ? 'Available in physical & digital format' : 'Physical copy only'} checked={v.ebook} disabled={busy}
-            onChange={(on) => { setValue('ebook', on, { shouldDirty: true }); if (!on) setEbookFile(null) }} />
+            onChange={(on) => { setValue('ebook', on, { shouldDirty: true }); if (!on) { setEbookFile(null); setValue('ebook_free', false, { shouldDirty: true }) } }} />
+          {v.ebook && (
+            <div className="mt-3">
+              {/* Aviraj, 29 Nov 2026: a book could not be made free */}
+              <Toggle id="ebook-free-switch" label="Free e-book" checked={v.ebook_free} disabled={busy}
+                hint={v.ebook_free ? 'Students get the whole e-book free, with no payment. Printed copies keep the price.' : 'Students pay the price above for the e-book'}
+                onChange={(on) => setValue('ebook_free', on, { shouldDirty: true })} />
+            </div>
+          )}
           {v.ebook && (
             <div className="mt-5 space-y-6">
               <div>

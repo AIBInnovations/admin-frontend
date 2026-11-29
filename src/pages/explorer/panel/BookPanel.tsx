@@ -12,7 +12,7 @@ import { useExplorerMutation } from '../hooks/useExplorerMutation'
 import { useMediaUpload } from '../hooks/useMediaUpload'
 import { FileUploadField } from '../media/FileUploadField'
 import { ImageCropField } from '../media/ImageCropField'
-import { EbookBadge, PublishBadge, SaleBadge, UnavailableBadge } from '../ui/StatusBadge'
+import { EbookBadge, FreeBadge, PublishBadge, SaleBadge, UnavailableBadge } from '../ui/StatusBadge'
 import { Thumb } from '../ui/Thumb'
 import { fileSize } from '../ui/text'
 import { EntityHeaderActions } from './EntityHeaderActions'
@@ -72,6 +72,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
       stock_quantity: entity?.stock_quantity?.toString() ?? '0',
       is_available: entity?.is_available ?? true,
       ebook: entity?.ebook ?? false,
+      ebook_free: entity?.ebook_free ?? false,
     }),
     validate: (v) => ({
       ...(v.title.trim().length < 2 ? { title: 'Use at least 2 characters.' } : v.title.length > 200 ? { title: 'Use at most 200 characters.' } : {}),
@@ -97,6 +98,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
         display_order: toNumber, price: Number, stock_quantity: (x) => toNumber(x) ?? 0, sale_price: num,
       })
       if (!v.is_on_sale) delete data.sale_price
+      if (!v.ebook && (entity?.ebook_free || v.ebook_free)) data.ebook_free = false // no e-book, nothing free
       return isEdit ? booksService.update(entity._id, data as Partial<BookFormData>) : booksService.create(data as unknown as BookFormData)
     },
     onSaved: async (result) => {
@@ -140,6 +142,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
       badges={isEdit ? (
         <>
           {entity.ebook && <EbookBadge />}
+          {entity.ebook && entity.ebook_free && <FreeBadge />}
           {entity.is_on_sale && <SaleBadge />}
           {!entity.is_available && <UnavailableBadge />}
           <PublishBadge status={entity.publish_status} />
@@ -227,6 +230,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
 
           <PanelSectionTitle>eBook</PanelSectionTitle>
           <SwitchField form={form} name="ebook" label="This title has an eBook" />
+          {v.ebook && <SwitchField form={form} name="ebook_free" label="Free eBook" hint={v.ebook_free ? 'Students get the whole eBook free, with no payment. Printed copies keep the price.' : 'Students pay the price above for the eBook'} />}
           {v.ebook && entity.ebook_file_url && <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[13px] text-foreground"><FileText aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{entity.ebook_file_format?.toUpperCase() ?? 'File'}, {fileSize(entity.ebook_file_size_mb)}</p>}
           {v.ebook && canEdit && (
             <FileUploadField

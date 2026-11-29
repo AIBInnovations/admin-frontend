@@ -101,6 +101,7 @@ export function PurchaseDetailPage() {
             {p.dispute_status && <StatusPill tone={DISPUTE[p.dispute_status].tone}>{DISPUTE[p.dispute_status].label}</StatusPill>}
             {p.bundled && <StatusPill>Included with a combo</StatusPill>}
             {p.is_admin_granted && <StatusPill tone="info">Given by an admin</StatusPill>}
+            {p.free_copy && <StatusPill tone="success">Free e-book</StatusPill>}
           </>
         }
         subtitle={<>{TYPE_LABEL[p.type]} {p.type === 'book' ? 'order' : 'purchase'} by {p.user?.name || 'a deleted account'}, {istDayTime(p.at)} IST</>}

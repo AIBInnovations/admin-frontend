@@ -28,6 +28,8 @@ export interface Book {
   pages: number | null
   display_order: number
   ebook: boolean
+  /** Free e-book: students get it with no payment. Printed copies keep the price. */
+  ebook_free?: boolean
   ebook_file_url: string | null
   ebook_s3_key: string | null
   ebook_file_size_mb: number | null
@@ -164,6 +166,8 @@ export interface BookBuyer {
   dispute_status: string | null
   is_admin_granted: boolean
   grant_reason: string | null
+  /** A free e-book the student added themselves (no payment). */
+  free_copy?: boolean
 }
 
 const MIME = { epub: 'application/epub+zip', pdf: 'application/pdf' } as const
@@ -198,6 +202,7 @@ export interface BookFormData {
   pages?: number | null
   display_order?: number
   ebook?: boolean
+  ebook_free?: boolean
   publish_status?: PublishStatus
 }
 

@@ -309,6 +309,7 @@ export function BookRow({ book }: { book: Book }) {
       badges={(
         <>
           {book.ebook && <EbookBadge />}
+          {book.ebook && book.ebook_free && <FreeBadge />}
           {book.is_on_sale && <SaleBadge />}
           {!book.is_available && <UnavailableBadge />}
           <PublishBadge status={book.publish_status} />
