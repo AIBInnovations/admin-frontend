@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Loader2, Pencil, Power, Trash2, Ticket } from 'lucide-react'
@@ -10,6 +10,7 @@ import { formatCount, formatDayTime, formatINR } from '@/lib/format'
 import { couponsService, Coupon, CouponRedemption } from '@/services/coupons.service'
 import { CouponTarget, resolveTarget, TYPE_LABELS } from '@/components/coupons/CouponProductPicker'
 import { CouponTicket, couponState } from '@/components/coupons/CouponTicket'
+import { CouponDownloadButton, CouponShareMenu, CouponSharePanel, useCouponShare } from '@/components/coupons/CouponShare'
 import { StudentLink, openableRow, useStudentPage } from '@/components/students/StudentLink'
 
 const PAGE_SIZE = 25
@@ -59,6 +60,10 @@ export function CouponDetailPage() {
   }, [couponId])
 
   useEffect(() => { load() }, [load])
+
+  // The coupon with its products' names, as the ticket and the share tools show it.
+  const view = useMemo(() => (coupon ? { ...coupon, applicable_products: targets } : null), [coupon, targets])
+  const share = useCouponShare(view)
 
   useEffect(() => {
     if (!couponId) return
@@ -131,7 +136,6 @@ export function CouponDetailPage() {
   }
 
   const state = couponState(coupon)
-  const view = { ...coupon, applicable_products: targets }
   const used = coupon.redemption_count || 0
   const cap = coupon.max_redemptions
   const pageDiscount = redemptions.reduce((s, r) => s + Number(r.discount_amount || 0), 0)
@@ -145,6 +149,8 @@ export function CouponDetailPage() {
         breadcrumbs={[{ label: 'Commerce' }, { label: 'Coupons', href: '/commerce/coupons' }, { label: coupon.code }]}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <CouponShareMenu share={share} />
+            <CouponDownloadButton share={share} />
             {canEdit && (
               <Button variant="outline" onClick={toggle} disabled={toggling}>
                 {toggling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Power className="mr-2 h-4 w-4" aria-hidden="true" />}
@@ -166,7 +172,7 @@ export function CouponDetailPage() {
       />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <CouponTicket coupon={view} state={state} expanded />
+        <CouponTicket coupon={view ?? coupon} state={state} expanded />
 
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border shadow-card">
           <Stat label="Times used" value={formatCount(used)} sub={cap != null ? `of ${formatCount(cap)} allowed` : 'No total limit'}>
@@ -181,6 +187,8 @@ export function CouponDetailPage() {
           <Stat label="Last changed" value={formatDayTime(coupon.updatedAt)} small />
         </dl>
       </div>
+
+      <CouponSharePanel share={share} state={state} students={coupon.applicable_users || []} />
 
       <section className="overflow-hidden rounded-xl border bg-card shadow-card">
         <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-5 py-4">
