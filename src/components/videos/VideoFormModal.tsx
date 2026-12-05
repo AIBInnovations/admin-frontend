@@ -19,11 +19,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
-import { Loader2, Upload, X, FileVideo, Link2, FileText, Tag, Check, ChevronsUpDown, Clock } from 'lucide-react'
+import { Loader2, Upload, X, FileVideo, Link2, FileText, Tag, Check, ChevronsUpDown, Clock, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { downloadVideoFile } from '@/lib/contentDownload'
+import { formatDay } from '@/lib/format'
 import { MarqueeText } from '@/components/common/MarqueeText'
 import { toast } from 'sonner'
-import { Video, VideoFormData, ReleaseMode, videosService } from '@/services/videos.service'
+import { Video, VideoFormData, ReleaseMode, videosService, type VideoDownloadInfo } from '@/services/videos.service'
 import { Module, modulesService } from '@/services/modules.service'
 import { VideoTag, videoTagsService } from '@/services/videoTags.service'
 import { apiService } from '@/services/api.service'
@@ -58,6 +60,9 @@ const videoSchema = z.object({
 type VideoFormValues = z.infer<typeof videoSchema>
 
 export type UploadPhase = 'uploading' | 'completing' | 'confirming'
+
+/** "820 MB" / "1.4 GB". */
+const fileSize = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`)
 
 interface VideoFormModalProps {
   open: boolean
@@ -102,6 +107,9 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [modulePopoverOpen, setModulePopoverOpen] = useState(false)
   const [facultyPopoverOpen, setFacultyPopoverOpen] = useState(false)
+  // The current file and the ones it replaced, to download (Aviraj, 5 Dec 2026)
+  const [files, setFiles] = useState<VideoDownloadInfo | null>(null)
+  const [downloading, setDownloading] = useState(false)
 
   const {
     register, handleSubmit, control,
@@ -146,6 +154,27 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
       })
     }
   }, [open])
+
+  // Size of the current file and links to earlier (replaced) files
+  useEffect(() => {
+    setFiles(null)
+    if (!open || mode !== 'edit' || !video || video.processing_status === 'upcoming') return
+    let live = true
+    videosService.getDownloadInfo(video._id).then((res) => { if (live && res.success && res.data) setFiles(res.data) }).catch(() => {})
+    return () => { live = false }
+  }, [open, mode, video])
+
+  const downloadCurrent = async () => {
+    if (!video || downloading) return
+    setDownloading(true)
+    try {
+      await downloadVideoFile(video._id)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The video could not be downloaded')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   // Reset form
   useEffect(() => {
@@ -304,6 +333,39 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
               onMove={isSubmitting ? undefined : () => setPicker('video-move')}
               onCopy={isSubmitting || !['ready', 'upcoming'].includes(video.processing_status) ? undefined : () => setPicker('video-copy')}
             />
+          )}
+
+          {/* Current file to download (edit of a video that has one) */}
+          {mode === 'edit' && video && !isUpcomingEdit && (
+            <div className="space-y-2 rounded-lg border bg-muted/30 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <FileVideo className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">Current video file</p>
+                    <p className="text-xs text-muted-foreground">
+                      {files?.current?.file_size_mb ? `${fileSize(files.current.file_size_mb)}, as uploaded` : 'As uploaded'}
+                    </p>
+                  </div>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => void downloadCurrent()} disabled={downloading}>
+                  {downloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                  Download
+                </Button>
+              </div>
+              {files && files.previous_versions.length > 0 && (
+                <ul className="space-y-1 border-t pt-2">
+                  {files.previous_versions.map((pv) => (
+                    <li key={pv.index}>
+                      <a href={pv.download_url} className="inline-flex items-center gap-1.5 text-xs text-primary underline-offset-2 hover:underline">
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Earlier file {pv.index + 1}{pv.replaced_at ? `, replaced ${formatDay(pv.replaced_at)}` : ''}{pv.file_size_mb ? `, ${fileSize(pv.file_size_mb)}` : ''}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
 
           {/* Video File (create, or edit when upcoming) */}

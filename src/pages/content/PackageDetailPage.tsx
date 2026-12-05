@@ -21,7 +21,8 @@ import { UpcomingVideoModal } from '@/components/videos/UpcomingVideoModal'
 import { VideoFormModal } from '@/components/videos/VideoFormModal'
 import { useAuth } from '@/contexts/AuthContext'
 import { formatDuration as formatPlan, formatINR } from '@/lib/format'
-import { documentsService, type DocumentFormData } from '@/services/documents.service'
+import { downloadDocumentFile, downloadVideoFile } from '@/lib/contentDownload'
+import { documentsService, type Document as ContentDocument, type DocumentFormData } from '@/services/documents.service'
 import { modulesService, type Module, type ModuleFormData } from '@/services/modules.service'
 import { packagesService, type PackageDetail, type PackageDetailModule, type PackageDetailSeries, type PackageDetailVideo } from '@/services/packages.service'
 import { seriesService, type Series, type SeriesFormData } from '@/services/series.service'
@@ -69,6 +70,9 @@ export function PackageDetailPage() {
   const canEditSeries = hasPermission('series.update')
   const canEditModule = hasPermission('modules.update')
   const canAddDocument = hasPermission('documents.create')
+  const canEditDocument = hasPermission('documents.update')
+  const canDownloadVideo = hasPermission('videos.read')
+  const canDownloadDocument = hasPermission('documents.read')
 
   const { data, loading, error, status, reload } = useResource<DetailWithBundle>(async () => unwrap(await packagesService.getDetail(packageId), 'Package not found') as DetailWithBundle, [packageId])
   const pkg = data
@@ -91,6 +95,10 @@ export function PackageDetailPage() {
   const [editingSeries, setEditingSeries] = useState<Series | null>(null)
   const [editingModule, setEditingModule] = useState<Module | null>(null)
   const [openingId, setOpeningId] = useState<string | null>(null)
+  // Edit or download a document, and download a video, right here too
+  // (Aviraj, 5 Dec 2026)
+  const [editingDocument, setEditingDocument] = useState<ContentDocument | null>(null)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
 
   // Open rows, separate for the video and the document tree
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set())
@@ -236,6 +244,32 @@ export function PackageDetailPage() {
     unwrap(await modulesService.update(editingModule._id, formData), 'Failed to update module')
     return 'Module updated'
   }, 'Failed to update module')
+  const openEditDocument = (id: string) => openEdit<ContentDocument>(id, () => documentsService.getById(id), setEditingDocument, 'document')
+  const handleDocumentUpdate = (formData: DocumentFormData, file?: File, onProgress?: (percent: number) => void) => run(async () => {
+    const doc = editingDocument
+    if (!doc) return null
+    // A document made from an e-book takes its title, description, cover and
+    // file from the book, so only its place, access and order change here.
+    const linked = !!doc.source_book_id
+    if (file && linked) throw new Error('This document comes from an e-book. Replace the file on the book instead.')
+    const data: Partial<DocumentFormData> = linked
+      ? { series_id: formData.series_id, subject_id: formData.subject_id, is_free: formData.is_free, publish_status: formData.publish_status, display_order: formData.display_order }
+      : formData
+    unwrap(await documentsService.update(doc._id, data), 'Failed to update document')
+    if (file) unwrap(await documentsService.replaceFile(doc._id, file, onProgress), 'Failed to replace document file')
+    return file ? 'Document updated and file replaced' : 'Document updated'
+  }, 'Failed to update document')
+  const download = async (id: string, save: (id: string) => Promise<void>) => {
+    if (downloadingId) return
+    setDownloadingId(id)
+    try {
+      await save(id)
+    } catch (err) {
+      toast.error(errText(err, 'The file could not be downloaded'))
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   if (loading && !pkg) return <DetailSkeleton />
   if (!pkg) {
@@ -411,6 +445,8 @@ export function PackageDetailPage() {
                       onEdit={canEditSeries ? () => openEditSeries(s._id) : undefined}
                       onEditModule={canEditModule ? openEditModule : undefined}
                       openingId={openingId}
+                      onDownloadVideo={canDownloadVideo ? (video) => void download(video._id, downloadVideoFile) : undefined}
+                      downloadingId={downloadingId}
                     />
                   ))}
                 </div>
@@ -420,7 +456,14 @@ export function PackageDetailPage() {
               {series.length === 0 ? <NoSeries icon={FileText} hidden={pkg.withheld?.includes('series') && !!pkg.series_count} /> : (
                 <div className="space-y-3">
                   {series.map((s) => (
-                    <DocSeriesBlock key={s._id} series={s} isOpen={openDocSeries.has(s._id)} onToggle={() => toggleDocSeries(s._id)} onAddDocument={canAddDocument ? () => { setTargetSeriesId(s._id); setDocumentModalOpen(true) } : undefined} />
+                    <DocSeriesBlock
+                      key={s._id} series={s} isOpen={openDocSeries.has(s._id)} onToggle={() => toggleDocSeries(s._id)}
+                      onAddDocument={canAddDocument ? () => { setTargetSeriesId(s._id); setDocumentModalOpen(true) } : undefined}
+                      onEdit={canEditSeries ? () => openEditSeries(s._id) : undefined}
+                      onEditDocument={canEditDocument ? openEditDocument : undefined}
+                      onDownloadDocument={canDownloadDocument ? (id) => void download(id, downloadDocumentFile) : undefined}
+                      openingId={openingId} downloadingId={downloadingId}
+                    />
                   ))}
                 </div>
               )}
@@ -441,6 +484,7 @@ export function PackageDetailPage() {
       />
       <UpcomingVideoModal open={upcomingVideoModalOpen} onClose={() => setUpcomingVideoModalOpen(false)} onSubmit={handleUpcomingVideoSubmit} defaultModuleId={targetModuleId} />
       <DocumentFormModal open={documentModalOpen} onClose={() => setDocumentModalOpen(false)} onSubmit={handleDocumentSubmit} mode="create" defaultSeriesId={targetSeriesId} />
+      <DocumentFormModal open={!!editingDocument} onClose={() => setEditingDocument(null)} onSubmit={handleDocumentUpdate} mode="edit" document={editingDocument} />
     </div>
   )
 }
@@ -484,12 +528,15 @@ interface SeriesBlockProps {
   onEditModule?: (moduleId: string) => void
   /** The series or module whose edit form is loading. */
   openingId?: string | null
+  onDownloadVideo?: (video: PackageDetailVideo) => void
+  /** The video whose download link is being made. */
+  downloadingId?: string | null
 }
 
 const Chip = ({ children }: { children: React.ReactNode }) => <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-px text-xs tabular-nums text-muted-foreground">{children}</span>
 const ActivePill = ({ active }: { active: boolean }) => <StatusPill tone={active ? 'success' : 'danger'} className="h-5 px-2 text-[11px]">{active ? 'Active' : 'Inactive'}</StatusPill>
 
-function SeriesBlock({ series, isOpen, onToggle, openModules, onToggleModule, onAddModule, onAddVideo, onAddUpcoming, onEditVideo, onEdit, onEditModule, openingId }: SeriesBlockProps) {
+function SeriesBlock({ series, isOpen, onToggle, openModules, onToggleModule, onAddModule, onAddVideo, onAddUpcoming, onEditVideo, onEdit, onEditModule, openingId, onDownloadVideo, downloadingId }: SeriesBlockProps) {
   const modules = series.modules || []
   return (
     <Collapsible open={isOpen} onOpenChange={onToggle}>
@@ -524,6 +571,7 @@ function SeriesBlock({ series, isOpen, onToggle, openModules, onToggleModule, on
                     key={mod._id} module={mod} isOpen={openModules.has(mod._id)} onToggle={() => onToggleModule(mod._id)}
                     onAddVideo={onAddVideo ? () => onAddVideo(mod._id) : undefined} onAddUpcoming={onAddUpcoming ? () => onAddUpcoming(mod._id) : undefined} onEditVideo={onEditVideo}
                     onEdit={onEditModule ? () => onEditModule(mod._id) : undefined} opening={openingId === mod._id}
+                    onDownloadVideo={onDownloadVideo} downloadingId={downloadingId}
                   />
                 ))}
               </div>
@@ -548,6 +596,19 @@ function EditButton({ label, busy, onClick, small }: { label: string; busy?: boo
   )
 }
 
+function DownloadButton({ label, busy, onClick }: { label: string; busy?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button" variant="ghost" size="sm" disabled={busy}
+      className="h-7 shrink-0 px-2 text-xs"
+      aria-label={label} title={label}
+      onClick={(e) => { e.stopPropagation(); onClick() }}
+    >
+      {busy ? <Loader2 aria-hidden="true" className="!size-3 animate-spin" /> : <Download aria-hidden="true" className="!size-3" />}Download
+    </Button>
+  )
+}
+
 // --- Module Block ---
 
 interface ModuleBlockProps {
@@ -561,9 +622,11 @@ interface ModuleBlockProps {
   onEdit?: () => void
   /** Its edit form is loading. */
   opening?: boolean
+  onDownloadVideo?: (video: PackageDetailVideo) => void
+  downloadingId?: string | null
 }
 
-function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming, onEditVideo, onEdit, opening }: ModuleBlockProps) {
+function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming, onEditVideo, onEdit, opening, onDownloadVideo, downloadingId }: ModuleBlockProps) {
   const videos = mod.videos || []
   const totalDuration = videos.reduce((sum, v) => sum + (v.duration_seconds || 0), 0)
   return (
@@ -594,7 +657,7 @@ function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming,
               </div>
             </div>
             {videos.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">No videos yet</p> : (
-              <Table className="min-w-[640px]">
+              <Table className="min-w-[740px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead scope="col" className="w-10 text-xs">#</TableHead>
@@ -603,7 +666,7 @@ function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming,
                     <TableHead scope="col" className="w-16 text-xs">Access</TableHead>
                     <TableHead scope="col" className="w-28 text-xs">Status</TableHead>
                     <TableHead scope="col" className="w-16 text-right text-xs">Views</TableHead>
-                    <TableHead scope="col" className="w-20 text-xs"><span className="sr-only">Actions</span></TableHead>
+                    <TableHead scope="col" className="w-44 text-xs"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -631,9 +694,15 @@ function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming,
                         </TableCell>
                         <TableCell className="text-right text-xs text-muted-foreground"><span className="inline-flex items-center gap-1 tabular-nums"><Eye aria-hidden="true" className="h-3 w-3" />{(video.view_count || 0).toLocaleString('en-IN')}</span></TableCell>
                         <TableCell className="text-right">
-                          {onEditVideo && (
-                            <EditButton small label={video.processing_status === 'upcoming' ? `Edit ${video.title}: upload the file or reschedule` : `Edit or replace ${video.title}`} onClick={() => onEditVideo(video)} />
-                          )}
+                          <div className="flex justify-end gap-1">
+                            {/* An upcoming placeholder has no file yet */}
+                            {onDownloadVideo && video.processing_status !== 'upcoming' && (
+                              <DownloadButton label={`Download ${video.title}`} busy={downloadingId === video._id} onClick={() => onDownloadVideo(video)} />
+                            )}
+                            {onEditVideo && (
+                              <EditButton small label={video.processing_status === 'upcoming' ? `Edit ${video.title}: upload the file or reschedule` : `Edit or replace ${video.title}`} onClick={() => onEditVideo(video)} />
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     )
@@ -650,13 +719,30 @@ function ModuleBlock({ module: mod, isOpen, onToggle, onAddVideo, onAddUpcoming,
 
 // --- Document Series Block (Document Hierarchy) ---
 
-function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument }: { series: PackageDetailSeries; isOpen: boolean; onToggle: () => void; onAddDocument?: () => void }) {
+interface DocSeriesBlockProps {
+  series: PackageDetailSeries
+  isOpen: boolean
+  onToggle: () => void
+  onAddDocument?: () => void
+  /** Opens this series' edit form. */
+  onEdit?: () => void
+  onEditDocument?: (documentId: string) => void
+  onDownloadDocument?: (documentId: string) => void
+  /** The series or document whose edit form is loading. */
+  openingId?: string | null
+  /** The document whose download link is being made. */
+  downloadingId?: string | null
+}
+
+function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument, onEdit, onEditDocument, onDownloadDocument, openingId, downloadingId }: DocSeriesBlockProps) {
   const documents = series.documents || []
+  const hasActions = !!(onEditDocument || onDownloadDocument)
   return (
     <Collapsible open={isOpen} onOpenChange={onToggle}>
       <div className="overflow-hidden rounded-lg border border-border">
+        <div className="flex items-center transition-colors hover:bg-muted/50">
         <CollapsibleTrigger asChild>
-          <button type="button" className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50">
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-3 p-4 text-left">
             <ChevronRight aria-hidden="true" className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 ${isOpen ? 'rotate-90' : ''}`} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -668,6 +754,8 @@ function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument }: { series: P
             </span>
           </button>
         </CollapsibleTrigger>
+        {onEdit && <span className="pr-3"><EditButton label={`Edit series ${series.name}`} busy={openingId === series._id} onClick={onEdit} /></span>}
+        </div>
         <CollapsibleContent>
           <div className="border-t border-border">
             <div className="flex items-center justify-between gap-2 px-4 py-2">
@@ -675,7 +763,7 @@ function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument }: { series: P
               {onAddDocument && <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onAddDocument}><Plus aria-hidden="true" className="!size-3" />Add Document</Button>}
             </div>
             {documents.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">No documents yet</p> : (
-              <Table className="min-w-[600px]">
+              <Table className={hasActions ? 'min-w-[760px]' : 'min-w-[600px]'}>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead scope="col" className="w-10 pl-4 text-xs">#</TableHead>
@@ -683,7 +771,8 @@ function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument }: { series: P
                     <TableHead scope="col" className="w-16 text-xs">Format</TableHead>
                     <TableHead scope="col" className="w-20 text-xs">Size</TableHead>
                     <TableHead scope="col" className="w-16 text-xs">Access</TableHead>
-                    <TableHead scope="col" className="w-20 pr-4 text-right text-xs">Downloads</TableHead>
+                    <TableHead scope="col" className={`w-20 text-right text-xs${hasActions ? '' : ' pr-4'}`}>Downloads</TableHead>
+                    {hasActions && <TableHead scope="col" className="w-44 pr-4 text-xs"><span className="sr-only">Actions</span></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -702,7 +791,15 @@ function DocSeriesBlock({ series, isOpen, onToggle, onAddDocument }: { series: P
                       <TableCell className="font-mono text-xs uppercase">{doc.file_format || '—'}</TableCell>
                       <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatFileSize(doc.file_size_mb)}</TableCell>
                       <TableCell className="text-xs">{doc.is_free ? 'Free' : 'Paid'}</TableCell>
-                      <TableCell className="pr-4 text-right text-xs text-muted-foreground"><span className="inline-flex items-center gap-1 tabular-nums"><Download aria-hidden="true" className="h-3 w-3" />{(doc.download_count || 0).toLocaleString('en-IN')}</span></TableCell>
+                      <TableCell className={`text-right text-xs text-muted-foreground${hasActions ? '' : ' pr-4'}`}><span className="inline-flex items-center gap-1 tabular-nums"><Download aria-hidden="true" className="h-3 w-3" />{(doc.download_count || 0).toLocaleString('en-IN')}</span></TableCell>
+                      {hasActions && (
+                        <TableCell className="pr-4 text-right">
+                          <div className="flex justify-end gap-1">
+                            {onDownloadDocument && <DownloadButton label={`Download ${doc.title}`} busy={downloadingId === doc._id} onClick={() => onDownloadDocument(doc._id)} />}
+                            {onEditDocument && <EditButton small label={`Edit ${doc.title}`} busy={openingId === doc._id} onClick={() => onEditDocument(doc._id)} />}
+                          </div>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>

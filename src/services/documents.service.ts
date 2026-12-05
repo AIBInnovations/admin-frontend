@@ -45,6 +45,12 @@ export interface DocumentFormData {
   publish_status?: PublishStatus
 }
 
+export interface DocumentDownload {
+  url: string
+  file_name: string
+  attachment: boolean
+}
+
 /** Payload for creating a Document linked to an existing Book's eBook. */
 export interface LinkedDocumentCreateData {
   source_book_id: string
@@ -95,6 +101,14 @@ class DocumentsService {
       return { ...response, data: response.data.document }
     }
     return response as unknown as ApiResponse<Document>
+  }
+
+  /**
+   * A link to the document's file. `attachment`: the link saves the file
+   * (signed S3); otherwise it opens in the browser (older stored files).
+   */
+  async getDownloadUrl(documentId: string): Promise<ApiResponse<DocumentDownload>> {
+    return apiService.get<DocumentDownload>(`${this.basePath}/${documentId}/download-url`)
   }
 
   /**
