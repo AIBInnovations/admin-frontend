@@ -187,7 +187,7 @@ class DocumentsService {
    * Replace an existing document's underlying file via presigned S3 URL (3-step):
    * 1. Get presigned upload URL (documents.update permission)
    * 2. PUT new file directly to S3
-   * 3. Confirm replacement with backend — old S3 object deleted, document record updated
+   * 3. Confirm the checked replacement against the version that was live at upload start.
    */
   async replaceFile(
     documentId: string,
@@ -197,14 +197,14 @@ class DocumentsService {
     const mimeType = file.type || 'application/pdf'
 
     // Step 1: presigned URL
-    const urlRes = await apiService.post<{ uploadUrl: string; s3Key: string }>(
+    const urlRes = await apiService.post<{ uploadUrl: string; s3Key: string; fileRevision?: string | null }>(
       `${this.basePath}/file-replace-upload-url`,
-      { mimeType },
+      { documentId, mimeType },
     )
     if (!urlRes.success || !urlRes.data) {
       throw new Error(urlRes.message || 'Failed to get upload URL')
     }
-    const { uploadUrl, s3Key } = urlRes.data
+    const { uploadUrl, s3Key, fileRevision } = urlRes.data
 
     // Step 2: upload to S3
     await axios.put(uploadUrl, file, {
@@ -221,7 +221,8 @@ class DocumentsService {
       s3Key,
       fileSize: file.size,
       mimeType,
-    })
+      expectedRevision: fileRevision,
+    }, { timeout: 120000 })
   }
 
   /**
