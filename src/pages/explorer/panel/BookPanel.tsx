@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookText, FileText, ImagePlus, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { EbookFilePanel } from '@/components/books/EbookFilePanel'
 import { booksService, type Book, type BookFormData } from '@/services/books.service'
 import { documentsService } from '@/services/documents.service'
 import { subjectsService, type Subject } from '@/services/subjects.service'
@@ -10,11 +11,9 @@ import { usePanelSelection } from '../context/PanelSelectionContext'
 import { useEntityForm } from '../hooks/useEntityForm'
 import { useExplorerMutation } from '../hooks/useExplorerMutation'
 import { useMediaUpload } from '../hooks/useMediaUpload'
-import { FileUploadField } from '../media/FileUploadField'
 import { ImageCropField } from '../media/ImageCropField'
 import { EbookBadge, FreeBadge, PublishBadge, SaleBadge, UnavailableBadge } from '../ui/StatusBadge'
 import { Thumb } from '../ui/Thumb'
-import { fileSize } from '../ui/text'
 import { EntityHeaderActions } from './EntityHeaderActions'
 import { PanelShell } from './PanelShell'
 import { AreaField, PanelField, PanelSectionTitle, PanelSelect, PanelSwitchRow, SelectField, SwitchField, TextField } from './fields'
@@ -30,7 +29,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
   const isEdit = !!entity
   const canEdit = can('book', isEdit ? 'update' : 'create')
   const cover = useMediaUpload()
-  const ebookUpload = useMediaUpload()
+  const [ebookUploading, setEbookUploading] = useState(false)
   const gallery = useMediaUpload()
   const imageInput = useRef<HTMLInputElement>(null)
 
@@ -46,7 +45,7 @@ export function BookPanel({ entity, onRefresh }: Props) {
   const [linkFree, setLinkFree] = useState(false)
 
   // The upload goes on when another row is opened; closing the tab would stop it.
-  useUnsavedChanges(ebookUpload.uploading)
+  useUnsavedChanges(ebookUploading)
 
   const form = useEntityForm({
     id: 'book',
@@ -231,18 +230,8 @@ export function BookPanel({ entity, onRefresh }: Props) {
           <PanelSectionTitle>eBook</PanelSectionTitle>
           <SwitchField form={form} name="ebook" label="This title has an eBook" />
           {v.ebook && <SwitchField form={form} name="ebook_free" label="Free eBook" hint={v.ebook_free ? 'Students get the whole eBook free, with no payment. Printed copies keep the price.' : 'Students pay the price above for the eBook'} />}
-          {v.ebook && entity.ebook_file_url && <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[13px] text-foreground"><FileText aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{entity.ebook_file_format?.toUpperCase() ?? 'File'}, {fileSize(entity.ebook_file_size_mb)}</p>}
-          {v.ebook && canEdit && (
-            <FileUploadField
-              label={entity.ebook_file_url ? 'Replace eBook file' : 'Upload eBook file'}
-              accept=".pdf,.epub"
-              maxMb={500}
-              buttonLabel={entity.ebook_file_url ? 'Replace eBook' : 'Upload eBook'}
-              hint="PDF or EPUB, up to 500 MB."
-              uploading={ebookUpload.uploading}
-              uploadProgress={ebookUpload.progress}
-              onPick={async (file) => { await ebookUpload.run('Upload eBook', (onProgress) => booksService.uploadEbook(entity._id, file, onProgress)); await onRefresh() }}
-            />
+          {v.ebook && (
+            <EbookFilePanel key={entity._id} bookId={entity._id} canEdit={canEdit} onChanged={() => void onRefresh()} onBusy={setEbookUploading} />
           )}
 
           <PanelSectionTitle>Linked documents</PanelSectionTitle>
