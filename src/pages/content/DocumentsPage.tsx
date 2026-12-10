@@ -14,7 +14,7 @@ import { DocumentFormModal } from '@/components/documents/DocumentFormModal'
 import { ErrorModal } from '@/components/common/ErrorModal'
 import { Plus, FileText } from 'lucide-react'
 import { toast } from 'sonner'
-import { documentsService, Document, DocumentFormData } from '@/services/documents.service'
+import { DetailsNotSavedError, documentsService, Document, DocumentFormData } from '@/services/documents.service'
 import { seriesService, Series } from '@/services/series.service'
 import { useDocumentsColumns } from './DocumentsPage.columns'
 
@@ -210,29 +210,23 @@ export function DocumentsPage() {
           }
         : data
 
-      const response = await documentsService.update(selectedDocument._id, safeData)
-      if (!response.success) {
-        const msg = response.message || 'Failed to update document'
-        surfaceError(msg, 'Update failed')
+      // File replace is only valid for standalone documents.
+      if (file && isLinkedDoc) {
+        const msg = 'This document is linked to an eBook. Replace the file on the source Book — the change will propagate automatically.'
+        surfaceError(msg, 'Cannot replace file')
         throw new Error(msg)
       }
 
-      // File replace is only valid for standalone documents.
-      if (file) {
-        if (isLinkedDoc) {
-          const msg = 'This document is linked to an eBook. Replace the file on the source Book — the change will propagate automatically.'
-          surfaceError(msg, 'Cannot replace file')
-          throw new Error(msg)
-        }
-        const replaceRes = await documentsService.replaceFile(selectedDocument._id, file, onProgress)
-        if (!replaceRes.success) {
-          const msg = replaceRes.message || 'Failed to replace document file'
-          surfaceError(msg, 'File replacement failed')
-          throw new Error(msg)
-        }
+      try {
+        await documentsService.saveEdit(selectedDocument._id, safeData, file, onProgress)
+      } catch (err: any) {
+        const fileLive = err instanceof DetailsNotSavedError
+        surfaceError(err?.message || 'Failed to update document', fileLive ? 'Details not saved' : file ? 'File not replaced' : 'Update failed')
+        if (fileLive) fetchDocuments()
+        throw err
       }
 
-      toast.success(file ? 'Document updated and file replaced' : 'Document updated successfully')
+      toast.success(file ? `Document updated. The new file is live: ${file.name}` : 'Document updated successfully')
       fetchDocuments()
     } catch (error: any) {
       // For unknown (network, axios, unexpected) failures, surface the raw

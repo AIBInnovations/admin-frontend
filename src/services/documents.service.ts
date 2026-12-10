@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { apiService, ApiResponse } from './api.service'
+import { documentMimeType } from '@/lib/documentFile'
 import type { ListResponse, BaseListParams, PopulatedRef, DeleteImpactResponse, PublishStatus } from '@/types/api.types'
 
 // Types
@@ -29,8 +30,56 @@ export interface Document {
   publish_status: PublishStatus
   /** When set, this document mirrors title/description/cover/file from a Book. */
   source_book_id: LinkedBookRef | string | null
+  /** The name the current file was uploaded under, and when. Older files: null. */
+  file_name?: string | null
+  file_updated_at?: string | null
+  /** The file students get now. Only when one document is read by its id. */
+  file_info?: DocumentFileInfo
   createdAt: string
   updatedAt: string
+}
+
+export interface DocumentFileInfo {
+  name: string | null
+  format: string | null
+  size_mb: number | null
+  uploaded_at: string | null
+  /** Not in storage any more: students cannot open it. */
+  missing: boolean
+}
+
+/** An edit whose new file went live, but whose other details were not saved. */
+export class DetailsNotSavedError extends Error {}
+
+const reasonOf = (err: unknown, fallback: string) => {
+  const e = err as { status?: number; message?: string } | null
+  if (e?.status === 429) return 'Too many requests in a short time. Wait a minute and try again.'
+  const reason = (e?.message || fallback).trim()
+  return /[.!?]$/.test(reason) ? reason : `${reason}.`
+}
+
+/** The type the file is sent as: by its name, as browsers do not know every one. */
+function mimeTypeOf(file: File): string {
+  const type = documentMimeType(file)
+  if (!type) throw new Error('This kind of file is not accepted. Choose a PDF, EPUB, Word or PowerPoint file.')
+  return type
+}
+
+/** Send a file to storage with a signed link. */
+async function sendToStorage(url: string, file: File, mimeType: string, onProgress?: (percent: number) => void) {
+  try {
+    await axios.put(url, file, {
+      headers: { 'Content-Type': mimeType },
+      onUploadProgress: (e) => {
+        if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
+      },
+    })
+  } catch (err) {
+    const status = axios.isAxiosError(err) ? err.response?.status : undefined
+    throw new Error(status
+      ? `Storage refused the file (error ${status}). Try again.`
+      : 'The file could not be sent to storage. Check your connection and try again.')
+  }
 }
 
 export interface DocumentFormData {
@@ -122,7 +171,7 @@ class DocumentsService {
     file: File,
     onProgress?: (percent: number) => void,
   ): Promise<ApiResponse<any>> {
-    const mimeType = file.type || 'application/pdf'
+    const mimeType = mimeTypeOf(file)
 
     // Step 1: Get presigned upload URL
     const urlRes = await apiService.post<{ uploadUrl: string; s3Key: string }>(
@@ -135,14 +184,7 @@ class DocumentsService {
     const { uploadUrl, s3Key } = urlRes.data
 
     // Step 2: Upload directly to S3 (raw axios, no auth header)
-    await axios.put(uploadUrl, file, {
-      headers: { 'Content-Type': mimeType },
-      onUploadProgress: (e) => {
-        if (onProgress && e.total) {
-          onProgress(Math.round((e.loaded / e.total) * 100))
-        }
-      },
-    })
+    await sendToStorage(uploadUrl, file, mimeType, onProgress)
 
     // Step 3: Confirm upload with backend
     return apiService.post<any>(`${this.basePath}/confirm-upload`, {
@@ -153,6 +195,7 @@ class DocumentsService {
       subject_id: data.subject_id || undefined,
       is_free: data.is_free,
       fileSize: file.size,
+      fileName: file.name,
       mimeType,
       thumbnail_url: data.thumbnail_url,
       thumbnail_s3_key: data.thumbnail_s3_key,
@@ -194,7 +237,7 @@ class DocumentsService {
     file: File,
     onProgress?: (percent: number) => void,
   ): Promise<ApiResponse<{ document_id: string; file_url: string; file_size_mb: number; file_format: string }>> {
-    const mimeType = file.type || 'application/pdf'
+    const mimeType = mimeTypeOf(file)
 
     // Step 1: presigned URL
     const urlRes = await apiService.post<{ uploadUrl: string; s3Key: string; fileRevision?: string | null }>(
@@ -207,22 +250,49 @@ class DocumentsService {
     const { uploadUrl, s3Key, fileRevision } = urlRes.data
 
     // Step 2: upload to S3
-    await axios.put(uploadUrl, file, {
-      headers: { 'Content-Type': mimeType },
-      onUploadProgress: (e) => {
-        if (onProgress && e.total) {
-          onProgress(Math.round((e.loaded / e.total) * 100))
-        }
-      },
-    })
+    await sendToStorage(uploadUrl, file, mimeType, onProgress)
 
     // Step 3: confirm replacement
     return apiService.post(`${this.basePath}/${documentId}/file-replace`, {
       s3Key,
       fileSize: file.size,
+      fileName: file.name,
       mimeType,
       expectedRevision: fileRevision,
     }, { timeout: 120000 })
+  }
+
+  /**
+   * Save an edit. A new file goes first: it is the step that can be refused,
+   * and then nothing is saved, rather than half of it. If the details fail
+   * after the file went live, DetailsNotSavedError says so.
+   */
+  async saveEdit(
+    documentId: string,
+    data: Partial<DocumentFormData>,
+    file?: File,
+    onProgress?: (percent: number) => void,
+  ): Promise<void> {
+    if (file) {
+      try {
+        const res = await this.replaceFile(documentId, file, onProgress)
+        if (!res.success) throw new Error(res.message || 'The server did not accept the file.')
+      } catch (err) {
+        const reason = reasonOf(err, 'Something went wrong.')
+        // Timed out: the server may still finish it
+        if ((err as { status?: number })?.status === 408) {
+          throw new Error(`${reason} Nothing else was saved. Check the current file above before you try again.`)
+        }
+        throw new Error(`The file was not replaced, and nothing else was saved. ${reason}`)
+      }
+    }
+    try {
+      const res = await this.update(documentId, data)
+      if (!res.success) throw new Error(res.message || 'The details were not saved.')
+    } catch (err) {
+      if (!file) throw err
+      throw new DetailsNotSavedError(`The new file is live, but the other details were not saved. ${reasonOf(err, 'Something went wrong.')} Try again; the file does not need uploading twice.`)
+    }
   }
 
   /**

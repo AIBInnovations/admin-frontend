@@ -1,6 +1,10 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Archive, FileText, FolderInput } from 'lucide-react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { documentsService, type DocumentFormData } from '@/services/documents.service'
+import { DocumentFileCard } from '@/components/documents/DocumentFileCard'
+import { DOCUMENT_ACCEPT } from '@/lib/documentFile'
+import { documentsService, type DocumentFormData, type LinkedBookRef } from '@/services/documents.service'
 import type { PublishStatus } from '@/types/api.types'
 import { useActions } from '../actions/ActionsContext'
 import { useUnsavedChanges } from '@/components/layouts/workspaceStore'
@@ -41,6 +45,9 @@ export function DocumentPanel({ entity, onRefresh }: Props) {
   const canEdit = can('document', 'update')
   // Title, description and file of a linked document live on the book
   const isLinked = !!entity.source_book_id
+  const [book, setBook] = useState<LinkedBookRef | null>(null)
+  // Read the current file again after an attempt to replace it
+  const [fileVersion, setFileVersion] = useState(0)
 
   // The upload goes on when another row is opened; closing the tab would stop it.
   useUnsavedChanges(media.uploading)
@@ -103,24 +110,37 @@ export function DocumentPanel({ entity, onRefresh }: Props) {
       )}
       form={form}
     >
-      {isLinked && <p className="rounded-lg bg-accent px-3 py-2 text-[13px] text-accent-foreground">Linked to a book&apos;s eBook. Title, description and file are managed on the book and stay in sync.</p>}
+      {isLinked && (
+        <p className="rounded-lg bg-accent px-3 py-2 text-[13px] text-accent-foreground">
+          Linked to {book ? `the eBook "${book.title}"` : 'a book\'s eBook'}. Title, description and file are managed on the book and stay in sync.
+          {book && <> <Link to={`/content/books/${book._id}`} target="_blank" className="font-medium text-primary underline-offset-2 hover:underline">Open the book</Link></>}
+        </p>
+      )}
       <TextField form={form} name="title" label="Title" required={!isLinked} disabled={isLinked} />
       <AreaField form={form} name="description" label="Description" disabled={isLinked} />
       <TextField form={form} name="display_order" label="Display order" type="number" min={0} className="w-32" />
       <SwitchField form={form} name="is_free" label="Free access" hint="No purchase needed" />
 
+      <PanelSectionTitle>File</PanelSectionTitle>
+      <DocumentFileCard
+        key={entity._id}
+        documentId={entity._id}
+        format={entity.file_format}
+        sizeMb={entity.file_size_mb}
+        version={fileVersion}
+        onLoaded={(doc) => setBook(doc.source_book_id && typeof doc.source_book_id === 'object' ? doc.source_book_id : null)}
+      />
       {!isLinked && canEdit && (
         <>
-          <PanelSectionTitle>File</PanelSectionTitle>
           <FileUploadField
             label="Replace file"
-            accept=".pdf,.epub,.doc,.docx,.ppt,.pptx"
+            accept={DOCUMENT_ACCEPT}
             maxMb={100}
             buttonLabel="Replace document file"
             hint="PDF, EPUB, DOC(X) or PPT(X), up to 100 MB."
             uploading={media.uploading}
             uploadProgress={media.progress}
-            onPick={async (file) => { await media.run('Replace file', (onProgress) => documentsService.replaceFile(entity._id, file, onProgress)); await onRefresh() }}
+            onPick={async (file) => { await media.run('Replace file', (onProgress) => documentsService.replaceFile(entity._id, file, onProgress)); setFileVersion((n) => n + 1); await onRefresh() }}
           />
         </>
       )}

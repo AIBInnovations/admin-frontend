@@ -3,6 +3,7 @@ import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import axios from 'axios'
+import { Link } from 'react-router-dom'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -19,7 +20,9 @@ import { Switch } from '@/components/ui/switch'
 import { Loader2, Upload, Check, ChevronsUpDown, FileText, X, Link2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarqueeText } from '@/components/common/MarqueeText'
-import { Document, DocumentFormData, documentsService } from '@/services/documents.service'
+import { DOCUMENT_ACCEPT, documentFileProblem } from '@/lib/documentFile'
+import { DetailsNotSavedError, Document, DocumentFormData, documentsService } from '@/services/documents.service'
+import { DocumentFileCard } from './DocumentFileCard'
 import { Series, seriesService } from '@/services/series.service'
 import { Subject, subjectsService } from '@/services/subjects.service'
 import { Book, booksService } from '@/services/books.service'
@@ -60,6 +63,9 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
   const [seriesPopoverOpen, setSeriesPopoverOpen] = useState(false)
   const [subjectPopoverOpen, setSubjectPopoverOpen] = useState(false)
   const [docFile, setDocFile] = useState<File | null>(null)
+  const [fileProblem, setFileProblem] = useState<string | null>(null)
+  // Read the current file again after an attempt to replace it
+  const [fileVersion, setFileVersion] = useState(0)
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   // Link-to-Book state
@@ -75,8 +81,8 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
   // True if editing an existing document that was created as linked-to-book.
   // In this case linkMode is forced on and cannot be toggled off.
   const existingLinkedBook =
-    mode === 'edit' && doc?.source_book_id && typeof doc.source_book_id === 'object'
-      ? doc.source_book_id
+    mode === 'edit' && doc?.source_book_id
+      ? typeof doc.source_book_id === 'object' ? doc.source_book_id : { _id: doc.source_book_id, title: 'a book', author: undefined }
       : null
   const isLinked = linkMode || !!existingLinkedBook
 
@@ -133,12 +139,13 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
       })
       .catch((err) => setBooksError(err?.message || 'Failed to load books'))
       .finally(() => setBooksLoading(false))
-  }, [open, linkMode, existingLinkedBook])
+  }, [open, linkMode, existingLinkedBook?._id])
 
   // Reset form
   useEffect(() => {
     if (open) {
       setDocFile(null)
+      setFileProblem(null)
       setThumbnailFile(null)
       setLinkSubmitError(null)
       // Reset link-mode state — auto-engaged when editing an already-linked doc
@@ -250,6 +257,9 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
       // The thrown error already triggers the parent's catch.
       console.error('Form submission error:', error)
       setLinkSubmitError(error?.message || 'Submission failed')
+      // The file is live already: pressing Update again must not upload it twice
+      if (error instanceof DetailsNotSavedError) setDocFile(null)
+      if (docFile) setFileVersion((n) => n + 1)
     } finally {
       setUploadProgress(null)
     }
@@ -288,8 +298,12 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
                     Title, description, cover image, and the file are managed on the source Book and update automatically.
                     Edit those on the Book page.
                   </p>
+                  <Link to={`/content/books/${existingLinkedBook._id}`} target="_blank" className="mt-1 inline-block text-xs font-medium text-primary underline-offset-2 hover:underline">
+                    Open the book to change its file
+                  </Link>
                 </div>
               </div>
+              {doc && <div className="mt-3"><DocumentFileCard documentId={doc._id} format={doc.file_format} sizeMb={doc.file_size_mb} version={fileVersion} /></div>}
             </div>
           ) : mode === 'create' ? (
             <div className="flex items-center justify-between rounded-lg border p-4">
@@ -568,19 +582,12 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
               Document File {mode === 'create' && <span className="text-danger">*</span>}
             </Label>
 
-            {/* Existing file info card (edit mode, no new file picked yet) */}
-            {mode === 'edit' && doc && !docFile && (
-              <div className="flex items-center gap-2 rounded-md border bg-background p-3">
-                <FileText className="h-4 w-4 text-primary shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium truncate">
-                    Current: {doc.file_format?.toUpperCase()} file
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {doc.file_size_mb ? `${doc.file_size_mb.toFixed(1)} MB` : 'Unknown size'}
-                  </p>
-                </div>
-                <span className="text-xs text-muted-foreground shrink-0">Select a new file to replace</span>
+            {/* The file students get now (stays in view while a new one is picked) */}
+            {mode === 'edit' && doc && (
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">Current file, the one students get now:</p>
+                <DocumentFileCard documentId={doc._id} format={doc.file_format} sizeMb={doc.file_size_mb} version={fileVersion} />
+                <p className="text-xs text-muted-foreground">{docFile ? 'New file, live when you press Update:' : 'Select a new file to replace it.'}</p>
               </div>
             )}
 
@@ -613,13 +620,26 @@ export function DocumentFormModal({ open, onClose, onSubmit, document: doc, mode
                   </span>
                   <input
                     type="file"
-                    accept=".pdf,.epub,.doc,.docx,.ppt,.pptx"
+                    accept={DOCUMENT_ACCEPT}
                     className="hidden"
-                    onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null
+                      e.target.value = ''
+                      const problem = file && documentFileProblem(file)
+                      setFileProblem(problem)
+                      setDocFile(problem ? null : file)
+                    }}
                     disabled={isSubmitting}
                   />
                 </label>
               </div>
+            )}
+            {fileProblem && <p role="alert" className="text-sm text-danger">{fileProblem}</p>}
+            {mode === 'edit' && docFile && (
+              <p className="text-xs text-muted-foreground">
+                Students get the new file the next time they open this. On app 2.0.8 or older, a student who
+                downloaded it keeps the old file until they update the app.
+              </p>
             )}
 
             {!docFile && mode === 'create' && (

@@ -22,7 +22,7 @@ import { VideoFormModal } from '@/components/videos/VideoFormModal'
 import { useAuth } from '@/contexts/AuthContext'
 import { formatDuration as formatPlan, formatINR } from '@/lib/format'
 import { downloadDocumentFile, downloadVideoFile } from '@/lib/contentDownload'
-import { documentsService, type Document as ContentDocument, type DocumentFormData } from '@/services/documents.service'
+import { DetailsNotSavedError, documentsService, type Document as ContentDocument, type DocumentFormData } from '@/services/documents.service'
 import { modulesService, type Module, type ModuleFormData } from '@/services/modules.service'
 import { packagesService, type PackageDetail, type PackageDetailModule, type PackageDetailSeries, type PackageDetailVideo } from '@/services/packages.service'
 import { seriesService, type Series, type SeriesFormData } from '@/services/series.service'
@@ -255,9 +255,13 @@ export function PackageDetailPage() {
     const data: Partial<DocumentFormData> = linked
       ? { series_id: formData.series_id, subject_id: formData.subject_id, is_free: formData.is_free, publish_status: formData.publish_status, display_order: formData.display_order }
       : formData
-    unwrap(await documentsService.update(doc._id, data), 'Failed to update document')
-    if (file) unwrap(await documentsService.replaceFile(doc._id, file, onProgress), 'Failed to replace document file')
-    return file ? 'Document updated and file replaced' : 'Document updated'
+    try {
+      await documentsService.saveEdit(doc._id, data, file, onProgress)
+    } catch (err) {
+      if (err instanceof DetailsNotSavedError) refresh()
+      throw err
+    }
+    return file ? `Document updated. The new file is live: ${file.name}` : 'Document updated'
   }, 'Failed to update document')
   const download = async (id: string, save: (id: string) => Promise<void>) => {
     if (downloadingId) return
