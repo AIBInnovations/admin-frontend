@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Globe, Loader2, MonitorSmartphone, Phone, Save, Settings, Share2, Smartphone } from 'lucide-react'
+import { FileText, Globe, Loader2, MonitorSmartphone, Package, Phone, Save, Settings, Share2, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ErrorState, Section } from '@/components/common/detail'
@@ -23,21 +23,44 @@ const SECTIONS = [
   { id: 'support', title: 'Support Info', description: 'Contact information for user support', icon: Phone, keys: ['whatsapp_support_number', 'whatsapp_support_url', 'support_email', 'support_phone'] },
   { id: 'devices', title: 'Device limit', description: 'How many devices one student can be signed in on at a time', icon: MonitorSmartphone, keys: ['device_limit_max', 'device_limit_action', 'device_limit_count_web'] },
   { id: 'device_switch', title: 'New-device limit', description: 'For students who keep signing in on another device: how many new devices one student can sign in on in a period', icon: MonitorSmartphone, keys: ['device_switch_limit', 'device_switch_window_days'] },
+  { id: 'pdf_engine', title: 'PDF Engine', description: 'Choose the PDF viewer used on each platform. Changes apply after the app refreshes settings.', icon: FileText, keys: ['pdf_engine_v2_enabled', 'android_pdf_fullscreen_engine', 'android_pdf_split_engine', 'ios_pdf_fullscreen_engine', 'ios_pdf_split_engine', 'pdf_native_fallback_engine', 'android_pdf_native_min_sdk', 'android_pdf_native_min_ram_mb', 'android_pdf_native_composition', 'pdf_native_fit_page', 'pdf_fix_legacy_yup_highlights'] },
+  { id: 'packages', title: 'Package Cards', description: 'Control how package durations and plans appear in the app.', icon: Package, keys: ['package_duration_selector_enabled'] },
 ]
 
-const BOOLEAN_KEYS = new Set(['maintenance_mode', 'android_force_update', 'ios_force_update', 'device_limit_count_web'])
+const BOOLEAN_KEYS = new Set(['maintenance_mode', 'android_force_update', 'ios_force_update', 'device_limit_count_web', 'pdf_engine_v2_enabled', 'package_duration_selector_enabled', 'pdf_native_fit_page', 'pdf_fix_legacy_yup_highlights'])
 /** Shown when the setting was never saved; equal to what the backend assumes. */
-const DEFAULTS: Record<string, string> = { device_limit_max: '0', device_limit_action: 'refuse', device_switch_limit: '0', device_switch_window_days: '30' }
+const DEFAULTS: Record<string, string> = {
+  device_limit_max: '0', device_limit_action: 'refuse', device_switch_limit: '0', device_switch_window_days: '30',
+  pdf_engine_v2_enabled: 'true', android_pdf_fullscreen_engine: 'native', android_pdf_split_engine: 'native',
+  ios_pdf_fullscreen_engine: 'native', ios_pdf_split_engine: 'native', pdf_native_fallback_engine: 'pdfrx',
+  android_pdf_native_min_sdk: '28', android_pdf_native_min_ram_mb: '0', android_pdf_native_composition: 'surface',
+  package_duration_selector_enabled: 'true', pdf_native_fit_page: 'true', pdf_fix_legacy_yup_highlights: 'true',
+}
 /** Whole-number settings: [min, max, value saved when emptied] */
 const NUMBER_KEYS: Record<string, [number, number, string]> = {
   device_limit_max: [0, 50, '0'],
   device_switch_limit: [0, 50, '0'],
   device_switch_window_days: [1, 365, '30'],
+  android_pdf_native_min_sdk: [28, 100, '28'],
+  android_pdf_native_min_ram_mb: [0, 1048576, '0'],
 }
 const DEVICE_ACTIONS = [
   { value: 'refuse', label: 'Refuse the new sign-in' },
   { value: 'sign_out_oldest', label: 'Sign out the oldest device' },
 ] as const
+const ENGINE_OPTIONS = [
+  { value: 'legacy', label: 'Legacy' },
+  { value: 'pdfrx', label: 'pdfrx' },
+  { value: 'native', label: 'Native' },
+] as const
+const SELECT_OPTIONS: Record<string, readonly { value: string; label: string }[]> = {
+  android_pdf_fullscreen_engine: ENGINE_OPTIONS,
+  android_pdf_split_engine: ENGINE_OPTIONS,
+  ios_pdf_fullscreen_engine: ENGINE_OPTIONS,
+  ios_pdf_split_engine: ENGINE_OPTIONS,
+  pdf_native_fallback_engine: [{ value: 'pdfrx', label: 'pdfrx' }, { value: 'legacy', label: 'Legacy' }],
+  android_pdf_native_composition: [{ value: 'surface', label: 'Surface' }, { value: 'hybrid', label: 'Hybrid' }],
+}
 const KNOWN_KEYS = new Set(SECTIONS.flatMap((s) => s.keys))
 
 const KEY_LABELS: Record<string, string> = {
@@ -48,6 +71,12 @@ const KEY_LABELS: Record<string, string> = {
   whatsapp_support_number: 'WhatsApp Support Number', whatsapp_support_url: 'WhatsApp Support URL', support_email: 'Support Email', support_phone: 'Support Phone',
   device_limit_max: 'Devices per student', device_limit_action: 'At the limit', device_limit_count_web: 'Count web store sign-ins',
   device_switch_limit: 'New devices per period', device_switch_window_days: 'Period (days)',
+  pdf_engine_v2_enabled: 'PDF Engine v2 (master switch)', android_pdf_fullscreen_engine: 'Android — full-screen PDFs',
+  android_pdf_split_engine: 'Android — PDF beside video', ios_pdf_fullscreen_engine: 'iOS — full-screen PDFs',
+  ios_pdf_split_engine: 'iOS — PDF beside video', pdf_native_fallback_engine: 'Fallback when native is unavailable',
+  android_pdf_native_min_sdk: 'Android native — minimum API level', android_pdf_native_min_ram_mb: 'Android native — minimum RAM (MB)',
+  android_pdf_native_composition: 'Android native — composition mode', package_duration_selector_enabled: 'Show “Select Duration” on package cards',
+  pdf_native_fit_page: 'Native reader — open with a whole page in view', pdf_fix_legacy_yup_highlights: 'Fix old upside-down highlights',
 }
 const KEY_DESCRIPTIONS: Record<string, string> = {
   maintenance_mode: 'Flag to enable/disable maintenance mode',
@@ -65,6 +94,18 @@ const KEY_DESCRIPTIONS: Record<string, string> = {
   device_limit_count_web: 'When on, a browser signed in to the web store takes one of the places. When off, the web store never counts.',
   device_switch_limit: '0 means off, as today. Otherwise a student can sign in on this many devices they have not used in the period; a sign-in on one more new device is refused with a message to contact support. Devices they already use still sign in. Reset a student\'s count on their Devices section. Up to 50.',
   device_switch_window_days: 'How far back sign-ins count: a device signed in on within this many days is not new. 30 if left empty. From 1 to 365.',
+  pdf_engine_v2_enabled: 'Turn off to restore the original PDF viewers everywhere.',
+  android_pdf_fullscreen_engine: 'Viewer for notes, ebooks, invoices and brochures on Android.',
+  android_pdf_split_engine: 'Viewer for notes shown beside a video on Android.',
+  ios_pdf_fullscreen_engine: 'Viewer for notes, ebooks and invoices on iOS.',
+  ios_pdf_split_engine: 'Viewer for notes shown beside a video on iOS.',
+  pdf_native_fallback_engine: 'Used when the native viewer is unavailable or unsupported.',
+  android_pdf_native_min_sdk: 'Devices below this Android API level use the fallback.',
+  android_pdf_native_min_ram_mb: 'Devices with less total RAM use the fallback. 0 means no limit.',
+  android_pdf_native_composition: 'Use Hybrid only if touch or text selection misbehaves.',
+  pdf_native_fit_page: 'Open native PDF readers with one whole page visible.',
+  pdf_fix_legacy_yup_highlights: 'Correct highlights saved upside-down by the previous viewer.',
+  package_duration_selector_enabled: 'Show package plans as selectable duration chips in the app.',
 }
 const ACTION_HINTS: Record<string, string> = {
   refuse: 'The new sign-in is refused. The student sees their devices and can sign one of them out to continue.',
@@ -211,6 +252,18 @@ export function AppSettingsPage() {
           </div>
           <Segmented label={labelOf(key)} value={current} onChange={(v) => set(key, v)} options={[...DEVICE_ACTIONS]} disabled={!canUpdate || saving} />
           <p className="text-xs text-muted-foreground">{ACTION_HINTS[current]}{values.device_limit_max === '0' || !values.device_limit_max ? ' Applies once a limit is set above.' : ''}</p>
+        </div>
+      )
+    }
+    if (SELECT_OPTIONS[key]) {
+      return (
+        <div key={key} className="space-y-1.5 py-3.5 first:pt-0 last:pb-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-medium">{labelOf(key)}</span>
+            {changed.includes(key) && <span className="text-xs text-muted-foreground">Changed</span>}
+          </div>
+          <Segmented label={labelOf(key)} value={value} onChange={(v) => set(key, v)} options={[...SELECT_OPTIONS[key]]} disabled={!canUpdate || saving} />
+          {description && <p className="text-xs text-muted-foreground">{description}</p>}
         </div>
       )
     }

@@ -159,9 +159,25 @@ export function PackageDetailPage() {
 
   const handleSeriesSubmit = (formData: SeriesFormData) => run(async () => { unwrap(await seriesService.create(formData), 'Failed to create series'); return 'Series created successfully' }, 'Failed to create series')
   const handleModuleSubmit = (formData: ModuleFormData) => run(async () => { unwrap(await modulesService.create(formData), 'Failed to create module'); return 'Module created successfully' }, 'Failed to create module')
-  const handleUpcomingVideoSubmit = (formData: UpcomingVideoFormData) => run(async () => {
+  const handleUpcomingVideoSubmit = (
+    formData: UpcomingVideoFormData,
+    file?: File,
+    onProgress?: (percent: number) => void,
+    onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+  ) => run(async () => {
     const res = await videosService.createUpcoming(formData)
     if (!res.success) throw new Error(res.message || 'Failed to add upcoming video')
+    const videoId = res.data?.video_id
+    if (file && videoId) {
+      const uploaded = await videosService.uploadFileForExisting(videoId, file, {
+        onProgress,
+        onPhaseChange,
+        release_mode: 'scheduled',
+        scheduled_release_at: formData.scheduled_release_at,
+      })
+      if (!uploaded.success) throw new Error(uploaded.message || 'Upcoming video created, but its file could not be uploaded')
+      return 'Upcoming video created and uploaded successfully'
+    }
     return 'Upcoming video added successfully'
   }, 'Failed to add upcoming video')
 
