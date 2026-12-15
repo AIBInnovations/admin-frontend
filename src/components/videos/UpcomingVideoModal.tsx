@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
-import { Loader2, Clock, Check, ChevronsUpDown, X } from 'lucide-react'
+import { Loader2, Clock, Check, ChevronsUpDown, X, Upload, FileVideo } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarqueeText } from '@/components/common/MarqueeText'
 import { UpcomingVideoFormData } from '@/services/videos.service'
@@ -46,7 +46,12 @@ type UpcomingFormValues = z.infer<typeof upcomingSchema>
 interface UpcomingVideoModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (data: UpcomingVideoFormData) => Promise<void>
+  onSubmit: (
+    data: UpcomingVideoFormData,
+    file?: File,
+    onProgress?: (percent: number) => void,
+    onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+  ) => Promise<void>
   defaultModuleId?: string
 }
 
@@ -56,6 +61,9 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
   const [modulePopoverOpen, setModulePopoverOpen] = useState(false)
   const [facultyPopoverOpen, setFacultyPopoverOpen] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [videoFile, setVideoFile] = useState<File | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [uploadPhase, setUploadPhase] = useState<'uploading' | 'completing' | 'confirming' | null>(null)
 
   const {
     register, handleSubmit, control,
@@ -86,6 +94,9 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
   useEffect(() => {
     if (open) {
       setSubmitError(null)
+      setVideoFile(null)
+      setUploadProgress(null)
+      setUploadPhase(null)
       reset({
         title: '', description: '', module_id: defaultModuleId || '', faculty_id: '',
         display_order: 0, is_free: false, scheduled_release_at: '',
@@ -95,6 +106,8 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
 
   const handleFormSubmit = async (data: UpcomingFormValues) => {
     setSubmitError(null)
+    setUploadProgress(null)
+    setUploadPhase(null)
     try {
       const formData: UpcomingVideoFormData = {
         title: data.title,
@@ -105,10 +118,18 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
         is_free: data.is_free,
         scheduled_release_at: new Date(data.scheduled_release_at).toISOString(),
       }
-      await onSubmit(formData)
+      await onSubmit(
+        formData,
+        videoFile || undefined,
+        (percent) => setUploadProgress(percent),
+        (phase) => setUploadPhase(phase),
+      )
       onClose()
     } catch (error: any) {
       setSubmitError(error?.message || 'Failed to create upcoming video.')
+    } finally {
+      setUploadProgress(null)
+      setUploadPhase(null)
     }
   }
 
@@ -128,6 +149,45 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
         </DialogHeader>
 
         <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-5">
+          {/* Optional file: the announcement can still be created before the file is ready. */}
+          <div className="space-y-2">
+            <Label>
+              Video File <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            {!videoFile ? (
+              <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-border px-4 py-5 text-sm transition-colors hover:border-primary/30 hover:bg-muted/50">
+                <Upload className="h-7 w-7 text-muted-foreground" />
+                <span className="font-medium text-muted-foreground">Click to choose video file</span>
+                <span className="text-xs text-muted-foreground">Upload now, or add the file later from Edit Upcoming Video</span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="hidden"
+                  onChange={(event) => setVideoFile(event.target.files?.[0] || null)}
+                  disabled={isSubmitting}
+                />
+              </label>
+            ) : (
+              <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+                <FileVideo className="h-5 w-5 shrink-0 text-primary" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{videoFile.name}</p>
+                  <p className="text-xs text-muted-foreground">{(videoFile.size / (1024 * 1024)).toFixed(1)} MB</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0"
+                  onClick={() => setVideoFile(null)}
+                  disabled={isSubmitting}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+
           {/* Title */}
           <div className="space-y-2">
             <Label htmlFor="upcoming-title">Title <span className="text-danger">*</span></Label>
@@ -323,13 +383,34 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
             </div>
           )}
 
+          {uploadPhase && (
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>
+                  {uploadPhase === 'completing'
+                    ? 'Assembling uploaded file...'
+                    : uploadPhase === 'confirming'
+                      ? 'Confirming upload...'
+                      : 'Uploading video...'}
+                </span>
+                {uploadProgress !== null && <span>{uploadProgress}%</span>}
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-orange-600 transition-all"
+                  style={{ width: `${uploadProgress ?? (uploadPhase === 'uploading' ? 5 : 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>Cancel</Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating...</>
               ) : (
-                <><Clock className="mr-2 h-4 w-4" />Add Upcoming Video</>
+                <><Clock className="mr-2 h-4 w-4" />{videoFile ? 'Add & Upload Video' : 'Add Upcoming Video'}</>
               )}
             </Button>
           </DialogFooter>
