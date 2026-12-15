@@ -164,17 +164,28 @@ export function PackageDetailPage() {
     file?: File,
     onProgress?: (percent: number) => void,
     onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+    signal?: AbortSignal,
   ) => run(async () => {
     const res = await videosService.createUpcoming(formData)
     if (!res.success) throw new Error(res.message || 'Failed to add upcoming video')
     const videoId = res.data?.video_id
     if (file && videoId) {
-      const uploaded = await videosService.uploadFileForExisting(videoId, file, {
-        onProgress,
-        onPhaseChange,
-        release_mode: 'scheduled',
-        scheduled_release_at: formData.scheduled_release_at,
-      })
+      if (signal?.aborted) return 'Upload cancelled. Upcoming video saved for later.'
+      let uploaded
+      try {
+        uploaded = await videosService.uploadFileForExisting(videoId, file, {
+          onProgress,
+          onPhaseChange,
+          release_mode: 'scheduled',
+          scheduled_release_at: formData.scheduled_release_at,
+          signal,
+        })
+      } catch (error) {
+        if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+          return 'Upload cancelled. Upcoming video saved for later.'
+        }
+        throw error
+      }
       if (!uploaded.success) throw new Error(uploaded.message || 'Upcoming video created, but its file could not be uploaded')
       return 'Upcoming video created and uploaded successfully'
     }

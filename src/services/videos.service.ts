@@ -173,10 +173,12 @@ class VideosService {
     mimeType: string,
     onProgress?: (percent: number) => void,
     onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+    signal?: AbortSignal,
   ): Promise<string> {
     const urlRes = await apiService.post<{ uploadUrl: string; s3Key: string }>(
       `${this.basePath}/upload-url`,
       { mimeType },
+      { signal },
     )
     if (!urlRes.success || !urlRes.data) {
       throw new Error(urlRes.message || 'Failed to get upload URL')
@@ -187,6 +189,7 @@ class VideosService {
     try {
       await axios.put(uploadUrl, videoFile, {
         headers: { 'Content-Type': mimeType },
+        signal,
         onUploadProgress: (e) => {
           if (onProgress && e.total) {
             onProgress(Math.round((e.loaded / e.total) * 100))
@@ -194,6 +197,7 @@ class VideosService {
         },
       })
     } catch (error: any) {
+      if (signal?.aborted || axios.isCancel(error)) throw new DOMException('Upload cancelled', 'AbortError')
       console.error('[upload] Single-part upload failed:', { s3Key, error: error.message })
       throw new Error(`Upload failed during upload: ${error.message}`)
     }
@@ -210,6 +214,7 @@ class VideosService {
     mimeType: string,
     onProgress?: (percent: number) => void,
     onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+    signal?: AbortSignal,
   ): Promise<string> {
     // Step 1: Initiate multipart upload
     const initRes = await apiService.post<{
@@ -221,7 +226,7 @@ class VideosService {
     }>(`${this.basePath}/upload-url/multipart/initiate`, {
       mimeType,
       fileSize: videoFile.size,
-    })
+    }, { signal })
     if (!initRes.success || !initRes.data) {
       throw new Error(initRes.message || 'Failed to initiate multipart upload')
     }
@@ -249,6 +254,7 @@ class VideosService {
       try {
         const response = await axios.put(partUrls[partIndex], blob, {
           headers: { 'Content-Type': 'application/octet-stream' },
+          signal,
           onUploadProgress: (e) => {
             partProgress[partIndex] = Math.min(e.loaded, partSize)
             updateProgress()
@@ -264,6 +270,7 @@ class VideosService {
         }
         completedParts.push({ ETag: etag, PartNumber: partIndex + 1 })
       } catch (error: any) {
+        if (signal?.aborted || axios.isCancel(error)) throw new DOMException('Upload cancelled', 'AbortError')
         console.error(`[upload] Part ${partIndex + 1}/${partUrls.length} failed:`, { s3Key, error: error.message })
         throw new Error(`Upload failed on part ${partIndex + 1} of ${partUrls.length}: ${error.message}`)
       }
@@ -286,8 +293,9 @@ class VideosService {
           s3Key,
           uploadId,
           parts: completedParts,
-        }, { timeout: this.UPLOAD_API_TIMEOUT })
+        }, { timeout: this.UPLOAD_API_TIMEOUT, signal })
       } catch (error: any) {
+        if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError')
         console.error('[upload] Complete multipart upload failed:', { s3Key, uploadId, error: error.message })
         throw new Error(`Upload failed while assembling file: ${error.message}`)
       }
@@ -342,16 +350,17 @@ class VideosService {
       onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void
       release_mode?: ReleaseMode
       scheduled_release_at?: string | null
+      signal?: AbortSignal
     } = {},
   ): Promise<ApiResponse<{ video_id: string }>> {
-    const { onProgress, onPhaseChange, release_mode, scheduled_release_at } = opts
+    const { onProgress, onPhaseChange, release_mode, scheduled_release_at, signal } = opts
     const mimeType = videoFile.type || 'video/mp4'
     let s3Key: string
 
     if (videoFile.size <= this.MULTIPART_THRESHOLD) {
-      s3Key = await this.uploadSinglePart(videoFile, mimeType, onProgress, onPhaseChange)
+      s3Key = await this.uploadSinglePart(videoFile, mimeType, onProgress, onPhaseChange, signal)
     } else {
-      s3Key = await this.uploadMultipart(videoFile, mimeType, onProgress, onPhaseChange)
+      s3Key = await this.uploadMultipart(videoFile, mimeType, onProgress, onPhaseChange, signal)
     }
 
     onPhaseChange?.('confirming')
@@ -367,9 +376,10 @@ class VideosService {
             ? { scheduled_release_at }
             : {}),
         },
-        { timeout: this.UPLOAD_API_TIMEOUT },
+        { timeout: this.UPLOAD_API_TIMEOUT, signal },
       )
     } catch (error: any) {
+      if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError')
       throw new Error(`Upload failed while saving record: ${error.message}`)
     }
   }

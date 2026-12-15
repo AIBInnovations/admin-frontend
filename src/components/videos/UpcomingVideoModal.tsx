@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, Controller, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -51,6 +51,7 @@ interface UpcomingVideoModalProps {
     file?: File,
     onProgress?: (percent: number) => void,
     onPhaseChange?: (phase: 'uploading' | 'completing' | 'confirming') => void,
+    signal?: AbortSignal,
   ) => Promise<void>
   defaultModuleId?: string
 }
@@ -64,6 +65,7 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [uploadPhase, setUploadPhase] = useState<'uploading' | 'completing' | 'confirming' | null>(null)
+  const uploadController = useRef<AbortController | null>(null)
 
   const {
     register, handleSubmit, control,
@@ -109,6 +111,7 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
     setUploadProgress(null)
     setUploadPhase(null)
     try {
+      uploadController.current = videoFile ? new AbortController() : null
       const formData: UpcomingVideoFormData = {
         title: data.title,
         description: data.description,
@@ -123,17 +126,20 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
         videoFile || undefined,
         (percent) => setUploadProgress(percent),
         (phase) => setUploadPhase(phase),
+        uploadController.current?.signal,
       )
       onClose()
     } catch (error: any) {
       setSubmitError(error?.message || 'Failed to create upcoming video.')
     } finally {
+      uploadController.current = null
       setUploadProgress(null)
       setUploadPhase(null)
     }
   }
 
   const handleClose = () => { if (!isSubmitting) onClose() }
+  const cancelUpload = () => uploadController.current?.abort()
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -405,7 +411,11 @@ export function UpcomingVideoModal({ open, onClose, onSubmit, defaultModuleId }:
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>Cancel</Button>
+            {isSubmitting && videoFile ? (
+              <Button type="button" variant="outline" onClick={cancelUpload}>Cancel Upload</Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>Cancel</Button>
+            )}
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating...</>
