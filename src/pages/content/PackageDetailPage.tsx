@@ -521,7 +521,10 @@ export function PackageDetailPage() {
       <VideoFormModal
         open={videoModalOpen} onClose={() => { setVideoModalOpen(false); setEditingVideo(null) }} onSubmit={handleVideoSubmit}
         mode={videoModalMode} video={editingVideo as unknown as Video | null} defaultModuleId={targetModuleId}
-        onCancelUpcoming={canDeleteVideo && editingVideo?.processing_status === 'upcoming' ? handleCancelUpcoming : undefined}
+        onCancelUpcoming={canDeleteVideo && editingVideo && (
+          editingVideo.processing_status === 'upcoming' ||
+          (!!editingVideo.scheduled_release_at && new Date(editingVideo.scheduled_release_at) > new Date())
+        ) ? handleCancelUpcoming : undefined}
       />
       <UpcomingVideoModal open={upcomingVideoModalOpen} onClose={() => setUpcomingVideoModalOpen(false)} onSubmit={handleUpcomingVideoSubmit} defaultModuleId={targetModuleId} />
       <DocumentFormModal open={documentModalOpen} onClose={() => setDocumentModalOpen(false)} onSubmit={handleDocumentSubmit} mode="create" defaultSeriesId={targetSeriesId} />

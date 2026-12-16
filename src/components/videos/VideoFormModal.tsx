@@ -140,6 +140,12 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
   const scheduledValue = watch('scheduled_release_at')
 
   const isUpcomingEdit = mode === 'edit' && video?.processing_status === 'upcoming'
+  // Once an upcoming video's file is uploaded its processing status changes,
+  // but it is still an upcoming release until scheduled_release_at is reached.
+  const isCancellableUpcoming = mode === 'edit' && !!video && (
+    video.processing_status === 'upcoming' ||
+    (!!video.scheduled_release_at && new Date(video.scheduled_release_at) > new Date())
+  )
   // The replace endpoint takes a ready or failed video (not one still processing)
   const canReplace = mode === 'edit' && !!video && ['ready', 'failed'].includes(video.processing_status)
   const showReleaseControls = isUpcomingEdit && !!videoFile
@@ -869,7 +875,7 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
           )}
 
           <DialogFooter>
-            {isUpcomingEdit && onCancelUpcoming && (
+            {isCancellableUpcoming && onCancelUpcoming && (
               <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setCancelUpcomingOpen(true)} disabled={isSubmitting}>
                 <Archive className="mr-2 h-4 w-4" />Cancel Upcoming Video
               </Button>
