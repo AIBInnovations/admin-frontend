@@ -19,6 +19,8 @@ interface ArchiveModalProps {
   blocked?: boolean;
   blockReason?: string;
   isLoadingImpact?: boolean;
+  confirmLabel?: string;
+  description?: string;
 }
 
 export function ArchiveModal({
@@ -30,6 +32,8 @@ export function ArchiveModal({
   blocked = false,
   blockReason,
   isLoadingImpact = false,
+  confirmLabel = 'Archive',
+  description,
 }: ArchiveModalProps) {
   const [isArchiving, setIsArchiving] = useState(false);
 
@@ -83,8 +87,7 @@ export function ArchiveModal({
                     {itemName ? <span className="font-semibold">{itemName}</span> : 'this item'}?
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    Archived items are hidden from the app and will be permanently deleted after 30 days.
-                    You can restore them from the Archives page at any time before that.
+                    {description || 'Archived items are hidden from the app and will be permanently deleted after 30 days. You can restore them from the Archives page at any time before that.'}
                   </p>
                 </>
               )}
@@ -103,7 +106,7 @@ export function ArchiveModal({
               disabled={isArchiving || isLoadingImpact}
             >
               {isArchiving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Archive
+              {confirmLabel}
             </Button>
           )}
         </AlertDialogFooter>

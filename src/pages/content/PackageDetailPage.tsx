@@ -67,6 +67,7 @@ export function PackageDetailPage() {
   const canAddModule = hasPermission('modules.create')
   const canAddVideo = hasPermission('videos.create')
   const canEditVideo = hasPermission('videos.update')
+  const canDeleteVideo = hasPermission('videos.delete')
   const canEditSeries = hasPermission('series.update')
   const canEditModule = hasPermission('modules.update')
   const canAddDocument = hasPermission('documents.create')
@@ -228,6 +229,14 @@ export function PackageDetailPage() {
     if (videoId && formData.tag_ids && formData.tag_ids.length > 0) await videosService.assignTags(videoId, formData.tag_ids).catch(() => {})
     return message
   }, 'Failed to save video')
+
+  const handleCancelUpcoming = async () => {
+    if (!editingVideo) return
+    const response = await videosService.archive(editingVideo._id)
+    if (!response.success) throw new Error(response.message || 'Failed to cancel upcoming video')
+    toast.success('Upcoming video cancelled')
+    refresh()
+  }
 
   const handleDocumentSubmit = (formData: DocumentFormData, file?: File, onProgress?: (percent: number) => void, linkedBookId?: string) => run(async () => {
     if (linkedBookId) {
@@ -512,6 +521,7 @@ export function PackageDetailPage() {
       <VideoFormModal
         open={videoModalOpen} onClose={() => { setVideoModalOpen(false); setEditingVideo(null) }} onSubmit={handleVideoSubmit}
         mode={videoModalMode} video={editingVideo as unknown as Video | null} defaultModuleId={targetModuleId}
+        onCancelUpcoming={canDeleteVideo && editingVideo?.processing_status === 'upcoming' ? handleCancelUpcoming : undefined}
       />
       <UpcomingVideoModal open={upcomingVideoModalOpen} onClose={() => setUpcomingVideoModalOpen(false)} onSubmit={handleUpcomingVideoSubmit} defaultModuleId={targetModuleId} />
       <DocumentFormModal open={documentModalOpen} onClose={() => setDocumentModalOpen(false)} onSubmit={handleDocumentSubmit} mode="create" defaultSeriesId={targetSeriesId} />

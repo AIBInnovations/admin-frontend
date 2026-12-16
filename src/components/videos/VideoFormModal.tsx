@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
-import { Loader2, Upload, X, FileVideo, Link2, FileText, Tag, Check, ChevronsUpDown, Clock, Download } from 'lucide-react'
+import { Archive, Loader2, Upload, X, FileVideo, Link2, FileText, Tag, Check, ChevronsUpDown, Clock, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { downloadVideoFile } from '@/lib/contentDownload'
 import { formatDay } from '@/lib/format'
@@ -32,6 +32,7 @@ import { apiService } from '@/services/api.service'
 import { ContentMovePicker } from '@/components/modules/ContentMovePicker'
 import type { MoveKind } from '@/services/contentMove.service'
 import { VideoLocationCard } from './VideoLocationCard'
+import { ArchiveModal } from '@/components/modals/ArchiveModal'
 
 interface FacultyOption {
   _id: string
@@ -79,6 +80,8 @@ interface VideoFormModalProps {
   defaultModuleId?: string
   /** A move or copy from the location card went through: reload the list. */
   onMoved?: () => void
+  /** Archive an existing upcoming announcement so students no longer see it. */
+  onCancelUpcoming?: () => Promise<void>
 }
 
 // Convert ISO string to datetime-local value ('YYYY-MM-DDTHH:mm') in the
@@ -91,7 +94,7 @@ function isoToLocalInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultModuleId, onMoved }: VideoFormModalProps) {
+export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultModuleId, onMoved, onCancelUpcoming }: VideoFormModalProps) {
   // "Change" location / "Copy to another module": the full-page picker over this form
   const [picker, setPicker] = useState<MoveKind | null>(null)
   const [placeVersion, setPlaceVersion] = useState(0)
@@ -110,6 +113,7 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
   // The current file and the ones it replaced, to download (Aviraj, 5 Dec 2026)
   const [files, setFiles] = useState<VideoDownloadInfo | null>(null)
   const [downloading, setDownloading] = useState(false)
+  const [cancelUpcomingOpen, setCancelUpcomingOpen] = useState(false)
 
   const {
     register, handleSubmit, control,
@@ -865,6 +869,11 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
           )}
 
           <DialogFooter>
+            {isUpcomingEdit && onCancelUpcoming && (
+              <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setCancelUpcomingOpen(true)} disabled={isSubmitting}>
+                <Archive className="mr-2 h-4 w-4" />Cancel Upcoming Video
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>Cancel</Button>
             <Button type="submit" disabled={isSubmitting || (mode === 'create' && !videoFile)}>
               {isSubmitting ? (
@@ -877,6 +886,19 @@ export function VideoFormModal({ open, onClose, onSubmit, video, mode, defaultMo
         </form>
       </DialogContent>
     </Dialog>
+    <ArchiveModal
+      open={cancelUpcomingOpen}
+      onClose={() => setCancelUpcomingOpen(false)}
+      onConfirm={async () => {
+        await onCancelUpcoming?.()
+        setCancelUpcomingOpen(false)
+        onClose()
+      }}
+      title="Cancel Upcoming Video"
+      itemName={video?.title}
+      confirmLabel="Cancel Upcoming Video"
+      description="This announcement will be removed from the app immediately. It can be restored from Archives for 30 days."
+    />
     {picker && video && (
       <ContentMovePicker
         kind={picker}

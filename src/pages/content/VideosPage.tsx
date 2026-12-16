@@ -414,6 +414,12 @@ export function VideosPage() {
         video={selectedVideo}
         mode={modalMode}
         onMoved={fetchVideos}
+        onCancelUpcoming={canDelete && selectedVideo?.processing_status === 'upcoming' ? async () => {
+          const response = await videosService.archive(selectedVideo._id)
+          if (!response.success) throw new Error(response.message || 'Failed to cancel upcoming video')
+          toast.success('Upcoming video cancelled')
+          fetchVideos()
+        } : undefined}
       />
 
       {moving && (
